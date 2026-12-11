@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { formatCaseNumber } from '../src/acts/Act0Preloader';
+import { computeScriptedPreloadState, formatCaseNumber } from '../src/acts/Act0Preloader';
 import {
   CRT_CAMERA_FOV_DEG,
   CRT_WORLD_HEIGHT,
   computeExactHandoffCameraZ,
 } from '../src/acts/Act3CrtMonitor';
-import { getVisualBudgetTier } from '../src/acts/Act4ArcadeBoss';
+import {
+  createScrambledAdminKeys,
+  formatWorkdayClock,
+  getVisualBudgetTier,
+} from '../src/acts/Act4ArcadeBoss';
 import { evaluateTelemetryAudit, pluralizePolish } from '../src/audit/AuditEngine';
 import { ACT_DOCUMENT_TITLES, parseRequestedActFromSearch } from '../src/core/AppController';
 import { assetUrl } from '../src/core/AssetManager';
@@ -262,3 +266,54 @@ describe('Cover Identity, Dynamic Titles & Base Path Helpers', () => {
     expect(assetUrl('assets/images/agency-seal.png')).toBe('/assets/images/agency-seal.png');
   });
 });
+
+describe('Act 0 Scripted 97% Preload & Act 4 Clock/Keypad Mechanics', () => {
+  it('follows +7%/2s -> 67% (3s) -> 69% (3s) -> 2% -> smooth 97% (4s) -> permanent 97%', () => {
+    expect(computeScriptedPreloadState(0).displayPercent).toBe(0);
+    expect(computeScriptedPreloadState(2000).displayPercent).toBe(7);
+    expect(computeScriptedPreloadState(4000).displayPercent).toBe(14);
+    expect(computeScriptedPreloadState(18_000).displayPercent).toBe(63);
+
+    // 67% hold for 3s (20s..23s)
+    expect(computeScriptedPreloadState(20_000).displayPercent).toBe(67);
+    expect(computeScriptedPreloadState(22_999).displayPercent).toBe(67);
+
+    // 69% hold for 3s (23s..26s)
+    expect(computeScriptedPreloadState(23_000).displayPercent).toBe(69);
+    expect(computeScriptedPreloadState(25_999).displayPercent).toBe(69);
+
+    // Reverts to 2%
+    expect(computeScriptedPreloadState(26_100).displayPercent).toBe(2);
+
+    // Smoothly advances from 2% to 97% over 4s (midpoint at 28.6s = 49.5%)
+    const mid = computeScriptedPreloadState(28_600);
+    expect(mid.exactPercent).toBeCloseTo(49.5, 2);
+    expect(mid.finished).toBe(false);
+
+    // Permanently locks at 97%
+    const end = computeScriptedPreloadState(30_600);
+    expect(end.displayPercent).toBe(97);
+    expect(end.finished).toBe(true);
+    expect(computeScriptedPreloadState(120_000).displayPercent).toBe(97);
+  });
+
+  it('formats Act 4 digital overtime clock starting at 17:00 (+15 min per boss hit)', () => {
+    expect(formatWorkdayClock(0)).toBe('17:00');
+    expect(formatWorkdayClock(1)).toBe('17:15');
+    expect(formatWorkdayClock(2)).toBe('17:30');
+    expect(formatWorkdayClock(4)).toBe('18:00');
+    expect(formatWorkdayClock(28)).toBe('00:00');
+  });
+
+  it('scrambles Act 4 keypad letters and digits while preserving all admin123 keys', () => {
+    const keys = createScrambledAdminKeys(() => 0.37);
+    expect(keys).toHaveLength(16);
+    expect(keys.slice(-2)).toEqual(['⌫', 'OK']);
+    for (const ch of ['a', 'd', 'm', 'i', 'n', '1', '2', '3']) {
+      expect(keys).toContain(ch);
+    }
+    const joined = keys.slice(0, 14).join('');
+    expect(joined.includes('admin123')).toBe(false);
+  });
+});
+

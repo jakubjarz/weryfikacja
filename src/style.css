@@ -234,7 +234,6 @@ body {
   height: 100%;
   width: 0%;
   background: var(--slate-100);
-  transition: width 120ms linear;
 }
 
 .act0-footer {
@@ -242,8 +241,8 @@ body {
   max-width: 400px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
   align-items: center;
+  padding-bottom: 54px;
 }
 
 .btn-institutional {
@@ -261,7 +260,8 @@ body {
   letter-spacing: 0.07em;
   text-transform: uppercase;
   cursor: pointer;
-  transition: transform 90ms ease, opacity 150ms ease, background-color 150ms ease;
+  will-change: transform;
+  transition: opacity 150ms ease, background-color 150ms ease;
 }
 
 .btn-institutional:disabled {
@@ -270,7 +270,6 @@ body {
 }
 
 .btn-institutional:not(:disabled):active {
-  transform: scale(0.985);
   background: var(--slate-200);
 }
 
@@ -643,27 +642,115 @@ body {
 
 .btn-admin-tab {
   pointer-events: auto;
-  background: #f7e26b;
-  color: #111827;
-  border: 2px solid #111827;
+  background: rgba(15, 29, 54, 0.78);
+  color: var(--slate-300);
+  border: 1px solid rgba(148, 163, 184, 0.32);
   border-radius: 5px;
   padding: 7px 11px;
   font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.04em;
   cursor: pointer;
-  animation: adminPulse 1.3s infinite ease-in-out;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
 }
 
-@keyframes adminPulse {
+.btn-admin-tab.is-blinking {
+  background: #f7e26b;
+  color: #111827;
+  border: 2px solid #111827;
+  font-weight: 800;
+  animation: adminBlink 0.72s infinite ease-in-out;
+}
+
+.btn-admin-tab.is-unlocked {
+  background: #4ade80;
+  color: #052e16;
+  border: 2px solid #052e16;
+  font-weight: 800;
+  animation: none;
+}
+
+@keyframes adminBlink {
   0%,
   100% {
     transform: scale(1);
+    background-color: #f7e26b;
+    opacity: 1;
   }
   50% {
-    transform: scale(1.05);
+    transform: scale(1.06);
+    background-color: #fb923c;
+    opacity: 0.45;
   }
+}
+
+.act4-overtime-clock {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 12px);
+  transform: translateX(-50%);
+  background: rgba(5, 10, 20, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 6px;
+  padding: 7px 14px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  z-index: 9;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  transition: bottom 200ms ease, border-color 180ms ease;
+}
+
+.act4-overtime-clock.is-above-drawer {
+  bottom: calc(var(--safe-bottom) + 194px);
+}
+
+.act4-overtime-clock.is-hit-bump {
+  border-color: #fb7185;
+  animation: clockHitBump 320ms ease-out;
+}
+
+@keyframes clockHitBump {
+  0% {
+    transform: translateX(-50%) scale(1);
+  }
+  35% {
+    transform: translateX(-50%) scale(1.1);
+  }
+  100% {
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+.act4-clock-caption {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--slate-300);
+}
+
+.act4-clock-digits {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+
+.act4-clock-digits.is-overtime {
+  color: #fb7185;
+}
+
+.act4-clock-delta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #fda4af;
+  font-variant-numeric: tabular-nums;
 }
 
 .admin-keypad-modal {
@@ -726,20 +813,6 @@ body {
 
 .btn-admin-key:active {
   background: var(--navy-700);
-}
-
-.btn-sticky-autofill {
-  width: 100%;
-  min-height: 42px;
-  background: #f7e26b;
-  color: #111827;
-  border: 1px solid #ca8a04;
-  border-radius: 5px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 700;
-  cursor: pointer;
-  padding: 8px 10px;
 }
 
 .admin-sliders-drawer {

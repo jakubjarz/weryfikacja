@@ -25,6 +25,12 @@ describe('Act 1 DOM Consent & 3x3 Grid Telemetry + Physics Handoff', () => {
 
     act1.mount(container);
 
+    const clauseText = container.querySelector('.act1-clause-box')?.textContent ?? '';
+    expect(clauseText).toContain('poczytalności');
+    expect(clauseText).toContain('ASAP!');
+    expect(clauseText).not.toContain('pogody ducha');
+    expect(clauseText).not.toContain('NA WCZORAJ');
+
     const noBtn = container.querySelector<HTMLButtonElement>('#btn-consent-no');
     const yesBtn = container.querySelector<HTMLButtonElement>('#btn-consent-yes');
     expect(noBtn).not.toBeNull();

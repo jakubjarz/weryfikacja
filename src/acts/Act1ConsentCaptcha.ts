@@ -163,12 +163,12 @@ export class Act1ConsentCaptcha implements SceneAct {
           <h1 class="act1-clause-title">Oświadczenie o Dobrowolnej Zgodności</h1>
           <div class="act1-clause-box">
             <p>
-              <strong>§1.</strong> Użytkownik potwierdza gotowość do zachowania pogody ducha podczas
+              <strong>§1.</strong> Użytkownik potwierdza gotowość do zachowania poczytalności podczas
               spotkań statusowych trwających dłużej niż omawiany projekt.
             </p>
             <p>
               <strong>§2.</strong> Użytkownik zrzeka się roszczeń wobec ekspresu do kawy, arkuszy z błędem
-              <code>#REF!</code> oraz zadań oznaczonych jako „NA WCZORAJ”.
+              <code>#REF!</code> oraz zadań oznaczonych jako „ASAP!”.
             </p>
             <p>
               <strong>§3.</strong> Wyrażenie zgody jest całkowicie dobrowolne i jednocześnie bezwzględnie

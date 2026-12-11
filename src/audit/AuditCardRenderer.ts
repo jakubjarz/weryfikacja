@@ -202,14 +202,52 @@ export async function renderAuditCardPngBlob(
       ctx.fillText(v, cellX, cellY + 20);
     });
 
-    // 6. Signature & Rotated Red Ink Stamp ("ZAUDYTOWANO")
-    const footerY = 1315;
+    // 6. Signature ("Starszy Inspektor Kuba J.") & Rotated Red Ink Stamp ("ZAUDYTOWANO")
+    const footerY = 1288;
     ctx.fillStyle = '#475569';
     ctx.font = '16px ui-monospace, SFMono-Regular, Menlo, "DejaVu Sans Mono", monospace';
-    ctx.fillText('Podpisano elektronicznie:', marginX, footerY);
+    ctx.fillText('Zatwierdził i podpisał:', marginX, footerY);
+
+    // Fountain-pen ink handwritten signature flourish ("Kuba J.") above dotted signature line
+    ctx.save();
+    ctx.strokeStyle = '#163570';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    // Stylized cursive 'K' + 'uba' + 'J.'
+    ctx.moveTo(marginX + 14, footerY + 26);
+    ctx.lineTo(marginX + 8, footerY + 68);
+    ctx.moveTo(marginX + 38, footerY + 28);
+    ctx.quadraticCurveTo(marginX + 14, footerY + 48, marginX + 11, footerY + 49);
+    ctx.quadraticCurveTo(marginX + 26, footerY + 62, marginX + 44, footerY + 63);
+    ctx.quadraticCurveTo(marginX + 58, footerY + 46, marginX + 64, footerY + 61);
+    ctx.quadraticCurveTo(marginX + 76, footerY + 30, marginX + 86, footerY + 27);
+    ctx.quadraticCurveTo(marginX + 80, footerY + 63, marginX + 98, footerY + 60);
+    ctx.quadraticCurveTo(marginX + 116, footerY + 46, marginX + 132, footerY + 61);
+    // Cursive 'J.'
+    ctx.moveTo(marginX + 162, footerY + 30);
+    ctx.bezierCurveTo(marginX + 184, footerY + 26, marginX + 174, footerY + 76, marginX + 150, footerY + 74);
+    ctx.quadraticCurveTo(marginX + 140, footerY + 68, marginX + 210, footerY + 54);
+    ctx.stroke();
+    ctx.fillStyle = '#163570';
+    ctx.beginPath();
+    ctx.arc(marginX + 220, footerY + 58, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(15, 29, 54, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(marginX, footerY + 78);
+    ctx.lineTo(marginX + 390, footerY + 78);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
     ctx.fillStyle = '#0F1D36';
-    ctx.font = 'italic 700 26px Georgia, "Liberation Serif", serif';
-    ctx.fillText('Starszy Inspektor ds. Rzeczy Niemożliwych', marginX, footerY + 30);
+    ctx.font = 'italic 700 28px Georgia, "Liberation Serif", serif';
+    ctx.fillText('Starszy Inspektor Kuba J.', marginX, footerY + 90);
 
     ctx.fillStyle = '#64748B';
     ctx.font = '15px ui-monospace, SFMono-Regular, Menlo, "DejaVu Sans Mono", monospace';

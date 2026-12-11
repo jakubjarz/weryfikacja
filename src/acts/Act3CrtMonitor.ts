@@ -67,7 +67,6 @@ export class Act3CrtMonitor implements SceneAct {
   private readonly deps: Act3Deps;
 
   private containerEl: HTMLElement | null = null;
-  private hintEl: HTMLElement | null = null;
 
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
@@ -160,7 +159,6 @@ export class Act3CrtMonitor implements SceneAct {
     this.ownedTextures.push(canvasTex);
 
     this.buildMonitorScene(scene, worldScreenW, CRT_WORLD_HEIGHT, cssWidth * dpr, cssHeight * dpr);
-    this.createHintOverlay(container);
     this.bindEvents(renderer.domElement);
 
     // Immediately render Frame 0 at uCrtMix = 0.0, z = zStart for seamless 1:1 visual handoff
@@ -193,10 +191,6 @@ export class Act3CrtMonitor implements SceneAct {
     const idleFactor = Math.max(0, (pullT - 0.15) / 0.85);
     this.monitorGroup.rotation.y = Math.sin(this.elapsedS * 0.75) * 0.055 * idleFactor;
     this.monitorGroup.rotation.x = -0.03 * idleFactor;
-
-    if (this.hintEl) {
-      this.hintEl.style.opacity = pullT >= 0.88 && !this.shuttingDown ? '1' : '0';
-    }
 
     if (this.shuttingDown) {
       this.shutdownProgress = Math.min(1, this.shutdownProgress + dtS / 0.86);
@@ -232,9 +226,6 @@ export class Act3CrtMonitor implements SceneAct {
       window.clearTimeout(this.resizeDebounceId);
       this.resizeDebounceId = null;
     }
-
-    this.hintEl?.remove();
-    this.hintEl = null;
 
     // Exhaustive Three.js r187 scene graph & texture disposal
     if (this.scene) {
@@ -534,16 +525,6 @@ export class Act3CrtMonitor implements SceneAct {
     return tex;
   }
 
-  private createHintOverlay(container: HTMLElement): void {
-    const hint = document.createElement('div');
-    hint.className = 'act3-hint';
-    hint.id = 'act3-power-hint';
-    hint.style.opacity = '0';
-    hint.textContent = 'Zapamiętaj karteczkę i wyłącz monitor przyciskiem zasilania';
-    container.appendChild(hint);
-    this.hintEl = hint;
-  }
-
   private bindEvents(domElement: HTMLCanvasElement): void {
     const onContextLost = (e: Event): void => {
       e.preventDefault();
@@ -630,9 +611,6 @@ export class Act3CrtMonitor implements SceneAct {
       this.powerLedMaterial.color.set('#450A0A');
       this.powerLedMaterial.emissive.set('#000000');
       this.powerLedMaterial.emissiveIntensity = 0;
-    }
-    if (this.hintEl) {
-      this.hintEl.style.opacity = '0';
     }
   }
 
