@@ -1,0 +1,25 @@
+{
+  "name": "weryfikacja",
+  "private": true,
+  "version": "2.4.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@types/matter-js": "^0.20.2",
+    "@types/three": "^0.187.0",
+    "jsdom": "^31.2.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "matter-js": "^0.20.0",
+    "three": "^0.187.0"
+  }
+}
