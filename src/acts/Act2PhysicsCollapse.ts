@@ -16,6 +16,7 @@ const FIXED_DT_MS = 1000 / 60;
 const MAX_DELTA_MS = 50;
 const MAX_SUBSTEPS = 3;
 const WALL_THICKNESS = 100;
+export const ACT2_AUTO_ADVANCE_SECONDS = 30;
 
 interface RigidUiItem {
   body: Matter.Body;
@@ -110,6 +111,7 @@ export class Act2PhysicsCollapse implements SceneAct {
     this.bindPointerInteractions(canvas);
 
     this.deps.audio.playSfx('alarm-collapse', { volume: 0.72 });
+    this.deps.audio.startModemTiltLoop();
     this.deps.haptics.pulse([20, 40, 25]);
   }
 
@@ -124,15 +126,20 @@ export class Act2PhysicsCollapse implements SceneAct {
       this.breakerReady = true;
     }
 
-    // Update gravity from W3C gimbal-lock-free gyroscope or touch tilt fallback
+    // Update gravity from W3C gimbal-lock-free gyroscope or touch tilt fallback,
+    // and drive 90s dial-up modem volume proportionally to sideways tilt!
+    let lateralGx = 0;
     if (this.deps.sensors.gyroActive) {
       const { gx, gy } = this.deps.sensors.getGravity();
       this.engine.gravity.x = gx * 1.15;
       this.engine.gravity.y = gy * 1.15;
+      lateralGx = gx;
     } else {
       this.engine.gravity.x = this.syntheticGravity.gx;
       this.engine.gravity.y = this.syntheticGravity.gy;
+      lateralGx = this.syntheticGravity.gx;
     }
+    this.deps.audio.updateModemTilt(lateralGx);
 
     // Soft spring pull if user is dragging a collapsed UI block with finger/mouse
     if (this.draggedBody && this.isPointerDown) {
@@ -155,8 +162,8 @@ export class Act2PhysicsCollapse implements SceneAct {
       this.accumulatorMs = 0;
     }
 
-    // Auto-advance after 9.5 seconds of tactile physics play if user hasn't tapped the breaker
-    if (this.elapsedS >= 9.5) {
+    // Auto-advance after 30 seconds of tactile physics play if user hasn't tapped the breaker
+    if (this.elapsedS >= ACT2_AUTO_ADVANCE_SECONDS) {
       this.triggerHandoffToAct3();
     }
   }
@@ -219,6 +226,7 @@ export class Act2PhysicsCollapse implements SceneAct {
   }
 
   public unmount(): void {
+    this.deps.audio.stopModemTiltLoop();
     this.deps.sensors.setTiltListener(null);
     for (const fn of this.cleanupFns) {
       fn();
@@ -459,7 +467,7 @@ export class Act2PhysicsCollapse implements SceneAct {
     ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillText('[ PRZEŁĄCZ TERMINAL ]', b.x + b.width / 2, b.y + 48);
 
-    const countdown = Math.max(0, Math.ceil(9.5 - this.elapsedS));
+    const countdown = Math.max(0, Math.ceil(ACT2_AUTO_ADVANCE_SECONDS - this.elapsedS));
     ctx.fillStyle = 'rgba(254, 226, 226, 0.82)';
     ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillText(`Auto-przełączenie za ${countdown} s`, b.x + b.width / 2, b.y + 70);
@@ -521,6 +529,7 @@ export class Act2PhysicsCollapse implements SceneAct {
       return;
     }
     this.completed = true;
+    this.deps.audio.stopModemTiltLoop();
     // Render one clean final frame onto act2Canvas before freezing and passing to Act 3
     this.render();
     this.deps.audio.playSfx('switch-unlock', { volume: 0.8 });

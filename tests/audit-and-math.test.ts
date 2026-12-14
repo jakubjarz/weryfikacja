@@ -1,20 +1,27 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { computeScriptedPreloadState, formatCaseNumber } from '../src/acts/Act0Preloader';
+import { ACT2_AUTO_ADVANCE_SECONDS } from '../src/acts/Act2PhysicsCollapse';
 import {
   CRT_CAMERA_FOV_DEG,
   CRT_WORLD_HEIGHT,
   computeExactHandoffCameraZ,
 } from '../src/acts/Act3CrtMonitor';
 import {
+  BOSS_DEFEAT_HP,
   createScrambledAdminKeys,
   formatWorkdayClock,
   getVisualBudgetTier,
+  isNextDayOvertimeScreenActive,
 } from '../src/acts/Act4ArcadeBoss';
 import { evaluateTelemetryAudit, pluralizePolish } from '../src/audit/AuditEngine';
 import { ACT_DOCUMENT_TITLES, parseRequestedActFromSearch } from '../src/core/AppController';
 import { assetUrl } from '../src/core/AssetManager';
-import { computeEqualPowerGains, computeTapeDetuneCents } from '../src/core/AudioEngine';
+import {
+  computeEqualPowerGains,
+  computeModemTiltGain,
+  computeTapeDetuneCents,
+} from '../src/core/AudioEngine';
 import { projectGravityFromW3C, w3cEulerFromPhysicalPose } from '../src/core/SensorManager';
 import type { TelemetrySnapshot } from '../src/core/types';
 
@@ -315,5 +322,41 @@ describe('Act 0 Scripted 97% Preload & Act 4 Clock/Keypad Mechanics', () => {
     const joined = keys.slice(0, 14).join('');
     expect(joined.includes('admin123')).toBe(false);
   });
+
+  it('sets Act 2 auto-advance to 30s and increases 90s modem volume with sideways tilt', () => {
+    expect(ACT2_AUTO_ADVANCE_SECONDS).toBe(30);
+    expect(computeModemTiltGain(0)).toBe(0);
+    expect(computeModemTiltGain(0.05)).toBe(0);
+    expect(computeModemTiltGain(-0.05)).toBe(0);
+
+    const lightTilt = computeModemTiltGain(0.25);
+    const mediumTilt = computeModemTiltGain(-0.55);
+    const fullTilt = computeModemTiltGain(0.92);
+    expect(lightTilt).toBeGreaterThan(0);
+    expect(mediumTilt).toBeGreaterThan(lightTilt);
+    expect(fullTilt).toBeGreaterThan(mediumTilt);
+    expect(fullTilt).toBeCloseTo(0.88, 2);
+  });
+
+  it('enforces Boss defeat at -1000% and displays next-day stay screen strictly past 09:00 until 12:00', () => {
+    expect(BOSS_DEFEAT_HP).toBe(-1000);
+
+    // 17:00 (0 hits), 00:00 (28 hits), 09:00 (64 hits) -> hidden
+    expect(formatWorkdayClock(64)).toBe('09:00');
+    expect(isNextDayOvertimeScreenActive(0)).toBe(false);
+    expect(isNextDayOvertimeScreenActive(28)).toBe(false);
+    expect(isNextDayOvertimeScreenActive(64)).toBe(false);
+
+    // 09:15 (65 hits) through 11:45 (75 hits) -> visible ("ponad 9:00")
+    expect(formatWorkdayClock(65)).toBe('09:15');
+    expect(isNextDayOvertimeScreenActive(65)).toBe(true);
+    expect(formatWorkdayClock(75)).toBe('11:45');
+    expect(isNextDayOvertimeScreenActive(75)).toBe(true);
+
+    // 12:00 (76 hits) -> disappears ("Ekran ten znika o 12:00")
+    expect(formatWorkdayClock(76)).toBe('12:00');
+    expect(isNextDayOvertimeScreenActive(76)).toBe(false);
+  });
 });
+
 

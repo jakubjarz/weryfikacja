@@ -53,6 +53,7 @@ export const RUNTIME_AUDIO_MANIFEST: readonly AudioAssetEntry[] = [
   { key: 'boss-hit', path: 'assets/audio/sfx-pack/boss-hit.m4a', label: 'Sygnał kolizji KPI' },
   { key: 'stamp-thud', path: 'assets/audio/sfx-pack/stamp-thud.m4a', label: 'Stempel zatwierdzający' },
   { key: 'crt-hum-loop', path: 'assets/audio/crt-hum-loop.m4a', label: 'Tło akustyczne transformatora CRT' },
+  { key: 'modem-90s-loop', path: 'assets/audio/modem-90s-loop.m4a', label: 'Modem akustyczny V.34 (56k)' },
   { key: 'arcade-high-budget', path: 'assets/audio/arcade-high-budget.m4a', label: 'Ścieżka operacyjna High-Budget' },
   { key: 'arcade-low-budget', path: 'assets/audio/arcade-low-budget.m4a', label: 'Ścieżka operacyjna Low-Budget' },
   { key: 'alarm-collapse', path: 'assets/audio/stingers/alarm-collapse.m4a', label: 'Sygnał przeciążenia układu' },

@@ -7,6 +7,8 @@ import type { SceneAct, SliderId } from '../core/types';
 
 export type VisualBudgetTier = 'aaa' | 'flat2005' | 'potato';
 
+export const BOSS_DEFEAT_HP = -1000;
+
 export function getVisualBudgetTier(budgetPct: number): VisualBudgetTier {
   if (budgetPct >= 65) {
     return 'aaa';
@@ -26,6 +28,20 @@ export function formatWorkdayClock(hitsTaken: number): string {
   const hours = Math.floor(totalMinutes / 60) % 24;
   const minutes = totalMinutes % 60;
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+/**
+ * Returns true when the overtime departure clock has passed 09:00 the next morning
+ * (09:15 .. 11:45) and turns false again once the clock reaches 12:00.
+ */
+export function isNextDayOvertimeScreenActive(hitsTaken: number): boolean {
+  const safeHits = Math.max(0, Math.trunc(hitsTaken));
+  if (safeHits === 0) {
+    return false;
+  }
+  const totalMinutes = 17 * 60 + safeHits * 15;
+  const minuteOfDay = totalMinutes % (24 * 60);
+  return minuteOfDay > 9 * 60 && minuteOfDay < 12 * 60;
 }
 
 /**
@@ -99,6 +115,7 @@ export class Act4ArcadeBoss implements SceneAct {
   private clockContainerEl: HTMLElement | null = null;
   private clockTimeEl: HTMLElement | null = null;
   private clockDeltaEl: HTMLElement | null = null;
+  private nextDayOverlayEl: HTMLElement | null = null;
 
   private cssWidth = 390;
   private cssHeight = 844;
@@ -118,6 +135,7 @@ export class Act4ArcadeBoss implements SceneAct {
   private playerHitFlash = 0;
   private bossHitFlash = 0;
   private lastManualShotMs = 0;
+  private announcedNegativeHp = false;
 
   private bossHp = 100;
   private bossX = 195;
@@ -155,6 +173,7 @@ export class Act4ArcadeBoss implements SceneAct {
     this.honestElapsedS = 0;
     this.hitsTaken = 0;
     this.bossHp = 100;
+    this.announcedNegativeHp = false;
     this.projectiles = [];
     this.playerPings = [];
     this.popups = [];
@@ -194,6 +213,17 @@ export class Act4ArcadeBoss implements SceneAct {
     `;
     screen.appendChild(hud);
 
+    const nextDayOverlay = document.createElement('div');
+    nextDayOverlay.id = 'act4-nextday-overlay';
+    nextDayOverlay.className = 'act4-nextday-overlay';
+    nextDayOverlay.setAttribute('aria-live', 'assertive');
+    nextDayOverlay.innerHTML = `
+      <div class="act4-nextday-text">
+        Nie wróciłeś do domu, zostajesz kolejny dzień.
+      </div>
+    `;
+    screen.appendChild(nextDayOverlay);
+
     const clockBar = document.createElement('div');
     clockBar.id = 'act4-overtime-clock';
     clockBar.className = 'act4-overtime-clock';
@@ -208,6 +238,7 @@ export class Act4ArcadeBoss implements SceneAct {
     this.rootEl = screen;
     this.statusTextEl = hud.querySelector<HTMLElement>('#act4-status-box');
     this.adminBtnEl = hud.querySelector<HTMLButtonElement>('#btn-open-admin');
+    this.nextDayOverlayEl = nextDayOverlay;
     this.clockContainerEl = clockBar;
     this.clockTimeEl = clockBar.querySelector<HTMLElement>('#act4-clock-time');
     this.clockDeltaEl = clockBar.querySelector<HTMLElement>('#act4-clock-delta');
@@ -265,7 +296,7 @@ export class Act4ArcadeBoss implements SceneAct {
 
     if (this.bossDefeated) {
       this.victoryDelayS += dtS;
-      if (this.victoryDelayS >= 0.85 && !this.completed) {
+      if (this.victoryDelayS >= 0.95 && !this.completed) {
         this.completed = true;
         this.deps.telemetry.recordArcadeStats(this.honestElapsedS, this.hitsTaken);
         this.deps.onComplete();
@@ -273,38 +304,39 @@ export class Act4ArcadeBoss implements SceneAct {
       return;
     }
 
-    // Keep player comfortably above bottom clock (and above admin sliders drawer when open)
     const maxPlayerY = this.adminUnlocked ? this.cssHeight - 256 : this.cssHeight - 96;
     this.playerY = Math.min(maxPlayerY, Math.round(this.cssHeight * 0.74));
 
-    // Boss horizontal patrol scales with budget & ego
     const patrolAmp = this.cssWidth * 0.27 * (0.35 + 0.65 * (this.bossEgoPct / 100));
     const patrolSpeed = 1.25 + (this.budgetPct / 100) * 0.85;
     this.bossX = this.cssWidth / 2 + Math.sin(this.elapsedS * patrolSpeed) * patrolAmp;
 
-    // Spawn corporate deadline projectiles ("ASAP!", "PILNE")
-    const enragedFactor = this.bossHp < 40 && !this.sliderEverUsed ? 0.82 : 1.0;
-    const spawnInterval = (0.42 + (1 - this.bossEgoPct / 100) * 0.65) * enragedFactor;
+    const enragedFactor = this.bossHp < 40 && !this.sliderEverUsed ? 0.72 : 1.0;
+    const spawnInterval = (0.38 + (1 - this.bossEgoPct / 100) * 0.55) * enragedFactor;
     this.spawnTimerS += dtS;
     if (this.spawnTimerS >= spawnInterval) {
       this.spawnTimerS = 0;
       this.spawnDeadlineProjectile();
+      if (this.bossHp < 40 && this.gravityPct > 0) {
+        // Extra projectile in enraged overtime phase
+        this.spawnDeadlineProjectile();
+      }
     }
 
-    // Continuous player counter-ping stream
     this.autoFireTimerS += dtS;
-    if (this.autoFireTimerS >= 0.36) {
+    const fireRate = this.bossHp <= 0 || this.sliderEverUsed ? 0.24 : 0.36;
+    if (this.autoFireTimerS >= fireRate) {
       this.autoFireTimerS = 0;
       this.playerPings.push({
         x: this.playerX,
         y: this.playerY - 18,
-        vy: -360,
+        vy: -380,
         manual: false,
       });
     }
 
     const bossRadius = this.getBossHitRadius();
-    const gravScale = this.gravityPct / 100; // +1 normal down, -1 reversed up!
+    const gravScale = this.gravityPct / 100;
 
     // Update projectiles
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
@@ -321,18 +353,24 @@ export class Act4ArcadeBoss implements SceneAct {
       proj.x += proj.vx * dtS;
       proj.y += proj.vy * dtS;
 
-      // Check reflected projectile hitting Boss
+      // Reflected projectile hitting Boss
       if (proj.vy < 0 && proj.reflected) {
         const distBoss = Math.hypot(proj.x - this.bossX, proj.y - this.bossY);
         if (distBoss <= bossRadius + 24) {
           this.projectiles.splice(i, 1);
-          const dmg = this.bossEgoPct < 15 ? 100 : 14 + (100 - this.budgetPct) * 0.16;
+          const baseReflected = 18 + (100 - this.budgetPct) * 0.22;
+          const dmg =
+            this.bossEgoPct < 15
+              ? 340
+              : this.bossHp <= 0
+                ? baseReflected * 8.5
+                : baseReflected;
           this.damageBoss(dmg, `ZWROT: ${proj.label}`);
           continue;
         }
       }
 
-      // Check projectile hitting Player -> adds +15 min to the 17:00 digital clock!
+      // Projectile hitting Player -> +15 min on the 17:00 digital clock
       if (proj.vy > 0) {
         const dx = Math.abs(proj.x - this.playerX);
         const dy = Math.abs(proj.y - this.playerY);
@@ -371,19 +409,22 @@ export class Act4ArcadeBoss implements SceneAct {
         this.playerPings.splice(i, 1);
         let dmg: number;
         if (this.bossEgoPct < 15) {
-          dmg = 100;
+          // 3-4 hits punch visibly through negative KPI values (-340% -> -680% -> -1000%)
+          dmg = 340;
         } else if (this.sliderEverUsed) {
           const egoWeakness = 1 + ((100 - this.bossEgoPct) / 100) * 14;
           const budgetWeakness = 1 + ((100 - this.budgetPct) / 100) * 10;
-          dmg = 0.85 * egoWeakness * budgetWeakness;
+          const negScale = this.bossHp <= 0 ? 7.5 : 1.0;
+          dmg = 0.85 * egoWeakness * budgetWeakness * negScale;
+        } else if (this.bossHp <= 0) {
+          // Below 0% without sliders: runaway negative-KPI debt spiral toward -1000%
+          dmg = 26 + Math.abs(this.bossHp) * 0.07;
         } else if (this.bossHp >= 40) {
-          // Brisk fight from 100% down to <40% (~9-12s) so player reaches the <40% Admin blink threshold naturally
           dmg = ping.manual ? 2.6 : 2.1;
         } else {
-          // Below 40% without Admin Panel: Boss enters tough overtime armor while [ PANEL ADMINA ] blinks!
-          dmg = ping.manual ? 0.65 : 0.45;
+          dmg = ping.manual ? 0.85 : 0.6;
         }
-        this.damageBoss(dmg, this.bossEgoPct < 15 ? 'NOKAUT EGO!' : undefined);
+        this.damageBoss(dmg, this.bossEgoPct < 15 ? 'KRACH EGO!' : undefined);
         continue;
       }
       if (ping.y < -30) {
@@ -443,7 +484,7 @@ export class Act4ArcadeBoss implements SceneAct {
       ctx.fillText('bez_tytulu_budzet_0_procent.bmp - Paint', 10, 64);
     }
 
-    // 2. Boss HP Bar + Boss Sprite
+    // 2. Boss HP / Negative Debt Bar + Boss Sprite
     this.drawBoss(ctx, tier);
 
     // 3. Projectiles
@@ -480,6 +521,7 @@ export class Act4ArcadeBoss implements SceneAct {
     this.keypadModalEl = null;
     this.slidersDrawerEl?.remove();
     this.slidersDrawerEl = null;
+    this.nextDayOverlayEl = null;
     this.clockContainerEl = null;
     this.clockTimeEl = null;
     this.clockDeltaEl = null;
@@ -508,12 +550,12 @@ export class Act4ArcadeBoss implements SceneAct {
 
   private spawnDeadlineProjectile(): void {
     const label = DEADLINE_LABELS[Math.floor(Math.random() * DEADLINE_LABELS.length)] ?? 'ASAP!';
-    const spreadX = (Math.random() - 0.5) * 120;
+    const spreadX = (Math.random() - 0.5) * 140;
     const gravSign = this.gravityPct >= 0 ? 1 : -1;
-    const speedY = (135 + (this.budgetPct / 100) * 85) * gravSign;
+    const speedY = (145 + (this.budgetPct / 100) * 85) * gravSign;
 
     this.projectiles.push({
-      x: this.bossX + (Math.random() - 0.5) * 44,
+      x: this.bossX + (Math.random() - 0.5) * 56,
       y: this.bossY + 34 * gravSign,
       vx: spreadX,
       vy: speedY,
@@ -524,12 +566,17 @@ export class Act4ArcadeBoss implements SceneAct {
     });
   }
 
+  public setHitsTakenForTesting(hits: number): void {
+    this.hitsTaken = Math.max(0, Math.trunc(hits));
+    this.updateStatusHud(true);
+  }
+
   private damageBoss(amount: number, popupText?: string): void {
     if (this.bossDefeated) {
       return;
     }
     const prevHp = this.bossHp;
-    this.bossHp = Math.max(0, this.bossHp - amount);
+    this.bossHp = Math.max(BOSS_DEFEAT_HP, this.bossHp - amount);
     this.bossHitFlash = 1;
 
     // Activate [ PANEL ADMINA ] blinking as soon as Boss HP drops strictly below 40%!
@@ -537,6 +584,18 @@ export class Act4ArcadeBoss implements SceneAct {
       this.adminBlinking = true;
       this.adminBtnEl?.classList.add('is-blinking');
       this.deps.audio.playSfx('keypad-beep', { volume: 0.6, playbackRate: 1.15 });
+    }
+
+    // Announce entry into negative Boss power (0% -> -1000%)
+    if (this.bossHp < 0 && !this.announcedNegativeHp) {
+      this.announcedNegativeHp = true;
+      this.popups.push({
+        x: this.cssWidth / 2,
+        y: this.bossY - 36,
+        text: 'UJEMNA MOC BOSSA (DO -1000%)!',
+        ttl: 1.3,
+        color: '#FB7185',
+      });
     }
 
     if (amount >= 4) {
@@ -548,7 +607,7 @@ export class Act4ArcadeBoss implements SceneAct {
     if (popupText) {
       this.popups.push({
         x: this.bossX + (Math.random() - 0.5) * 40,
-        y: this.bossY - 24,
+        y: this.bossY - 22,
         text: popupText,
         ttl: 0.85,
         color: this.budgetPct < 30 ? '#B91C1C' : '#FDE047',
@@ -557,8 +616,8 @@ export class Act4ArcadeBoss implements SceneAct {
 
     this.updateStatusHud(false);
 
-    if (this.bossHp <= 0.01) {
-      this.bossHp = 0;
+    if (this.bossHp <= BOSS_DEFEAT_HP) {
+      this.bossHp = BOSS_DEFEAT_HP;
       this.bossDefeated = true;
       this.projectiles = [];
       this.deps.haptics.pulse([25, 40, 35]);
@@ -566,8 +625,8 @@ export class Act4ArcadeBoss implements SceneAct {
       this.popups.push({
         x: this.cssWidth / 2,
         y: this.bossY,
-        text: 'PROJEKT ZAMKNIĘTY!',
-        ttl: 1.2,
+        text: 'BANKRUCTWO BOSSA (-1000%)!',
+        ttl: 1.25,
         color: this.budgetPct < 30 ? '#15803D' : '#4ADE80',
       });
       this.updateStatusHud(false);
@@ -576,8 +635,9 @@ export class Act4ArcadeBoss implements SceneAct {
 
   private updateStatusHud(clockIncremented: boolean): void {
     if (this.statusTextEl) {
-      const hpRounded = Math.ceil(this.bossHp);
-      this.statusTextEl.textContent = `BOSS KPI: ${hpRounded}%`;
+      const hpDisplay = this.bossHp >= 0 ? Math.ceil(this.bossHp) : Math.floor(this.bossHp);
+      this.statusTextEl.textContent = `BOSS KPI: ${hpDisplay}%`;
+      this.statusTextEl.style.color = hpDisplay < 0 ? '#FDA4AF' : '#FFFFFF';
     }
     if (this.clockTimeEl) {
       this.clockTimeEl.textContent = formatWorkdayClock(this.hitsTaken);
@@ -593,29 +653,41 @@ export class Act4ArcadeBoss implements SceneAct {
       void this.clockContainerEl.offsetWidth;
       this.clockContainerEl.classList.add('is-hit-bump');
     }
+    if (this.nextDayOverlayEl) {
+      const showNextDay = isNextDayOvertimeScreenActive(this.hitsTaken);
+      this.nextDayOverlayEl.classList.toggle('is-visible', showNextDay);
+    }
   }
 
   private drawBoss(ctx: CanvasRenderingContext2D, tier: VisualBudgetTier): void {
     const scale = this.getBossScale();
-    const hpRatio = Math.max(0, Math.min(1, this.bossHp / 100));
+    const isNegative = this.bossHp < 0;
+    const hpRatio = isNegative
+      ? Math.max(0, Math.min(1, Math.abs(this.bossHp) / Math.abs(BOSS_DEFEAT_HP)))
+      : Math.max(0, Math.min(1, this.bossHp / 100));
     const barW = Math.min(260, this.cssWidth - 64);
     const barX = (this.cssWidth - barW) / 2;
     const barY = 82;
 
-    // HP Bar
+    // HP / Negative Power Bar
     ctx.save();
     if (tier === 'aaa') {
       ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
       ctx.fillRect(barX, barY, barW, 12);
-      ctx.fillStyle = '#F538A0';
-      ctx.fillRect(barX + 1, barY + 1, (barW - 2) * hpRatio, 10);
-      ctx.strokeStyle = '#12B5CB';
+      ctx.fillStyle = isNegative ? '#EF4444' : '#F538A0';
+      if (isNegative) {
+        const fillW = (barW - 2) * hpRatio;
+        ctx.fillRect(barX + barW - 1 - fillW, barY + 1, fillW, 10);
+      } else {
+        ctx.fillRect(barX + 1, barY + 1, (barW - 2) * hpRatio, 10);
+      }
+      ctx.strokeStyle = isNegative ? '#FCA5A5' : '#12B5CB';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(barX, barY, barW, 12);
     } else if (tier === 'flat2005') {
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(barX, barY, barW, 12);
-      ctx.fillStyle = '#0A246A';
+      ctx.fillStyle = isNegative ? '#B91C1C' : '#0A246A';
       ctx.fillRect(barX + 1, barY + 1, (barW - 2) * hpRatio, 10);
       ctx.strokeStyle = '#404040';
       ctx.strokeRect(barX, barY, barW, 12);
@@ -623,8 +695,15 @@ export class Act4ArcadeBoss implements SceneAct {
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 2;
       ctx.strokeRect(barX, barY, barW, 12);
-      ctx.fillStyle = '#DC2626';
+      ctx.fillStyle = isNegative ? '#7F1D1D' : '#DC2626';
       ctx.fillRect(barX + 2, barY + 2, Math.max(0, (barW - 4) * hpRatio), 8);
+    }
+
+    if (isNegative) {
+      ctx.fillStyle = tier === 'potato' ? '#B91C1C' : '#FDA4AF';
+      ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`MOC UJEMNA: ${Math.floor(this.bossHp)}% / -1000%`, this.cssWidth / 2, barY + 24);
     }
 
     if (this.bossDefeated) {
@@ -639,7 +718,7 @@ export class Act4ArcadeBoss implements SceneAct {
       ctx.fill();
       ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('• mikro-ego (dotknij aby zakończyć) •', this.bossX, this.bossY - 16);
+      ctx.fillText('• mikro-ego (dobij do -1000%) •', this.bossX, this.bossY - 16);
       ctx.restore();
       return;
     }
@@ -796,12 +875,12 @@ export class Act4ArcadeBoss implements SceneAct {
 
       if (isInitialTap) {
         const distToBoss = Math.hypot(lx - this.bossX, ly - this.bossY);
-        if (this.bossEgoPct < 15 && distToBoss <= this.getBossHitRadius() + 40) {
-          this.damageBoss(100, 'JEDEN DOTYK!');
+        if (this.bossEgoPct < 15 && distToBoss <= this.getBossHitRadius() + 45) {
+          this.damageBoss(350, 'KRACH EGO!');
           return;
         }
         const now = performance.now();
-        if (now - this.lastManualShotMs >= 110) {
+        if (now - this.lastManualShotMs >= 100) {
           this.lastManualShotMs = now;
           this.playerPings.push({
             x: Math.max(24, Math.min(this.cssWidth - 24, lx)),
@@ -842,10 +921,6 @@ export class Act4ArcadeBoss implements SceneAct {
     });
   }
 
-  /**
-   * Built-in on-screen scrambled touch keypad — strictly ZERO native <input> or <textarea>
-   * elements, and ZERO hints/autofill mentioning the yellow sticky note from Act 3.
-   */
   private openKeypadModal(): void {
     if (this.keypadModalEl || !this.rootEl) {
       return;
@@ -1044,7 +1119,7 @@ export class Act4ArcadeBoss implements SceneAct {
         const lbl = drawer.querySelector<HTMLElement>('#lbl-slider-ego');
         if (lbl) {
           lbl.textContent =
-            this.bossEgoPct < 15 ? `${this.bossEgoPct}% (1 dotyk!)` : `${this.bossEgoPct}%`;
+            this.bossEgoPct < 15 ? `${this.bossEgoPct}% (mikro-ego!)` : `${this.bossEgoPct}%`;
         }
       },
     );

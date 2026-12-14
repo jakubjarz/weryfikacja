@@ -39,6 +39,20 @@ export function computeTapeDetuneCents(budgetPct: number): number {
   return ((40 - clamped) / 40) * 45;
 }
 
+/**
+ * Maps sideways device tilt |gx| (0 = upright, ~1 = horizontal 90-deg sideways)
+ * to 90s dial-up modem gain (0 when upright within ~3.5-deg deadzone, louder as tilted further sideways).
+ */
+export function computeModemTiltGain(lateralGx: number): number {
+  const absGx = Math.min(1, Math.abs(lateralGx));
+  const deadzone = 0.06;
+  if (absGx <= deadzone) {
+    return 0;
+  }
+  const normalized = Math.min(1, (absGx - deadzone) / 0.78);
+  return Number((normalized * 0.88).toFixed(4));
+}
+
 interface DualArcadeLoopRig {
   highSource: AudioBufferSourceNode;
   lowSource: AudioBufferSourceNode;
@@ -58,6 +72,8 @@ export class AudioEngine {
 
   private singleLoopSource: AudioBufferSourceNode | null = null;
   private singleLoopGain: GainNode | null = null;
+  private modemSource: AudioBufferSourceNode | null = null;
+  private modemGain: GainNode | null = null;
   private dualRig: DualArcadeLoopRig | null = null;
   private resumeListenerAttached = false;
 
@@ -232,6 +248,60 @@ export class AudioEngine {
     if (this.singleLoopGain) {
       this.singleLoopGain.disconnect();
       this.singleLoopGain = null;
+    }
+  }
+
+  public startModemTiltLoop(): void {
+    this.stopModemTiltLoop();
+    if (!this.ctx || !this.masterGain) {
+      return;
+    }
+    const buf = this.decodedBuffers.get('modem-90s-loop');
+    if (!buf) {
+      return;
+    }
+
+    const source = this.ctx.createBufferSource();
+    source.buffer = buf;
+    source.loop = true;
+    source.loopStart = 0;
+    source.loopEnd = buf.duration;
+
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+
+    source.connect(gain);
+    gain.connect(this.masterGain);
+    source.start(0);
+
+    this.modemSource = source;
+    this.modemGain = gain;
+  }
+
+  public updateModemTilt(lateralGx: number): void {
+    if (!this.ctx || !this.modemGain || !this.modemSource) {
+      return;
+    }
+    const targetGain = computeModemTiltGain(lateralGx);
+    const now = this.ctx.currentTime;
+    this.modemGain.gain.setTargetAtTime(targetGain, now, 0.035);
+    const rate = 0.96 + (targetGain / 0.88) * 0.14;
+    this.modemSource.playbackRate.setTargetAtTime(rate, now, 0.05);
+  }
+
+  public stopModemTiltLoop(): void {
+    if (this.modemSource) {
+      try {
+        this.modemSource.stop();
+        this.modemSource.disconnect();
+      } catch {
+        // Ignore already stopped source
+      }
+      this.modemSource = null;
+    }
+    if (this.modemGain) {
+      this.modemGain.disconnect();
+      this.modemGain = null;
     }
   }
 

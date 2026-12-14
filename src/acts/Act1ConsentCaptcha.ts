@@ -9,6 +9,9 @@ import type {
   SceneAct,
 } from '../core/types';
 
+export const NEURALESE_CAPTCHA_PROMPT =
+  'TASK:filter_all[modality=IMG] :: target_latent(calm+serenity+inner_peace) >> out:ID_list';
+
 interface CaptchaTileSpec {
   imageKey: string;
   path: string;
@@ -94,9 +97,13 @@ export class Act1ConsentCaptcha implements SceneAct {
   private readonly deps: Act1Deps;
   private containerEl: HTMLElement | null = null;
   private rootEl: HTMLElement | null = null;
+  private alertModalEl: HTMLElement | null = null;
   private cleanupFns: Array<() => void> = [];
   private consentMountedAtMs = 0;
   private noAttempts = 0;
+  private captchaVerifyAttempts = 0;
+  private maxSelectedTiles = 0;
+  private isNeuraleseMode = false;
   private readonly selectedIndices = new Set<number>();
   private firstClickedTile: CaptchaTileId | null = null;
 
@@ -107,6 +114,9 @@ export class Act1ConsentCaptcha implements SceneAct {
   public mount(container: HTMLElement): void {
     this.containerEl = container;
     this.noAttempts = 0;
+    this.captchaVerifyAttempts = 0;
+    this.maxSelectedTiles = 0;
+    this.isNeuraleseMode = false;
     this.selectedIndices.clear();
     this.firstClickedTile = null;
 
@@ -128,6 +138,8 @@ export class Act1ConsentCaptcha implements SceneAct {
   }
 
   public unmount(): void {
+    this.alertModalEl?.remove();
+    this.alertModalEl = null;
     for (const fn of this.cleanupFns) {
       fn();
     }
@@ -138,6 +150,8 @@ export class Act1ConsentCaptcha implements SceneAct {
   }
 
   private clearStepListeners(): void {
+    this.alertModalEl?.remove();
+    this.alertModalEl = null;
     for (const fn of this.cleanupFns) {
       fn();
     }
@@ -159,7 +173,7 @@ export class Act1ConsentCaptcha implements SceneAct {
       </header>
 
       <div class="act1-card">
-        <div>
+        <div class="act1-clause-wrap">
           <h1 class="act1-clause-title">Oświadczenie o Dobrowolnej Zgodności</h1>
           <div class="act1-clause-box">
             <p>
@@ -173,6 +187,14 @@ export class Act1ConsentCaptcha implements SceneAct {
             <p>
               <strong>§3.</strong> Wyrażenie zgody jest całkowicie dobrowolne i jednocześnie bezwzględnie
               wymagane do przejścia dalej.
+            </p>
+            <p>
+              <strong>§4.</strong> Zgadzam się na zdalne przejęcie tego telefonu przez Kubę, bez możliwości
+              wycofania zgody.
+            </p>
+            <p>
+              <strong>§5.</strong> Arkusz "Choinka.xlsx" można uruchamiać tylko gdy jest skompilowany z plikiem
+              "Fire.csv".
             </p>
           </div>
         </div>
@@ -241,7 +263,6 @@ export class Act1ConsentCaptcha implements SceneAct {
 
       const pad = 6;
       const maxX = Math.max(pad, arenaRect.width - btnW - pad);
-      // Reserve top 24px for status message and keep inside arena strictly
       const minY = 26;
       const maxY = Math.max(minY, arenaRect.height - btnH - pad);
 
@@ -270,7 +291,6 @@ export class Act1ConsentCaptcha implements SceneAct {
       }
 
       if (!noBtn.classList.contains('is-runaway')) {
-        // Move noBtn directly under arena so left/top are strictly arena-relative
         noBtn.classList.add('is-runaway');
         arena.appendChild(noBtn);
       }
@@ -306,6 +326,9 @@ export class Act1ConsentCaptcha implements SceneAct {
       return;
     }
     this.clearStepListeners();
+    this.captchaVerifyAttempts = 0;
+    this.maxSelectedTiles = 0;
+    this.isNeuraleseMode = false;
 
     const tilesHtml = CAPTCHA_TILES.map(
       (tile, index) => `
@@ -330,10 +353,10 @@ export class Act1ConsentCaptcha implements SceneAct {
         <span class="act1-gov-step">ETAP 2/2</span>
       </header>
 
-      <div class="act1-card">
+      <div id="act1-captcha-card" class="act1-card">
         <div id="act1-captcha-banner" class="captcha-banner">
-          <div class="captcha-banner-kicker">Weryfikacja percepcji użytkownika:</div>
-          <div class="captcha-banner-prompt">
+          <div id="act1-captcha-kicker" class="captcha-banner-kicker">Weryfikacja percepcji użytkownika:</div>
+          <div id="act1-captcha-prompt" class="captcha-banner-prompt">
             Wskaż wszystkie obrazy przedstawiające źródło wewnętrznego spokoju
           </div>
         </div>
@@ -344,7 +367,7 @@ export class Act1ConsentCaptcha implements SceneAct {
 
         <div class="captcha-footer">
           <div id="act1-captcha-counter" class="captcha-meta">
-            Zaznaczono: 0 / 9<br />Brak poprawnych odpowiedzi? Zweryfikuj.
+            Zaznaczono: 0 / 9<br />Próba weryfikacji: 1 / 4
           </div>
           <button id="btn-captcha-verify" type="button" class="btn-captcha-verify">
             [ ZWERYFIKUJ ]
@@ -353,6 +376,10 @@ export class Act1ConsentCaptcha implements SceneAct {
       </div>
     `;
 
+    const cardEl = screen.querySelector<HTMLElement>('#act1-captcha-card');
+    const bannerEl = screen.querySelector<HTMLElement>('#act1-captcha-banner');
+    const kickerEl = screen.querySelector<HTMLElement>('#act1-captcha-kicker');
+    const promptEl = screen.querySelector<HTMLElement>('#act1-captcha-prompt');
     const counterEl = screen.querySelector<HTMLElement>('#act1-captcha-counter');
     const verifyBtn = screen.querySelector<HTMLButtonElement>('#btn-captcha-verify');
     const tileButtons = Array.from(screen.querySelectorAll<HTMLButtonElement>('.captcha-tile'));
@@ -362,7 +389,17 @@ export class Act1ConsentCaptcha implements SceneAct {
         return;
       }
       const count = this.selectedIndices.size;
-      counterEl.innerHTML = `Zaznaczono: ${count} / 9<br />Gotowe do walidacji systemowej`;
+      const nextAttempt = Math.min(4, this.captchaVerifyAttempts + 1);
+      counterEl.innerHTML = `Zaznaczono: ${count} / 9<br />Próba weryfikacji: ${nextAttempt} / 4`;
+    };
+
+    const clearTileSelection = (): void => {
+      this.selectedIndices.clear();
+      for (const btn of tileButtons) {
+        btn.classList.remove('is-selected');
+        btn.setAttribute('aria-pressed', 'false');
+      }
+      updateCounter();
     };
 
     for (const tileBtn of tileButtons) {
@@ -372,6 +409,9 @@ export class Act1ConsentCaptcha implements SceneAct {
         continue;
       }
       const onTileClick = (): void => {
+        if (this.alertModalEl) {
+          return;
+        }
         if (this.firstClickedTile === null) {
           this.firstClickedTile = spec.tileId;
         }
@@ -384,6 +424,7 @@ export class Act1ConsentCaptcha implements SceneAct {
           tileBtn.classList.add('is-selected');
           tileBtn.setAttribute('aria-pressed', 'true');
         }
+        this.maxSelectedTiles = Math.max(this.maxSelectedTiles, this.selectedIndices.size);
         this.deps.haptics.pulse(8);
         this.deps.audio.playSfx('captcha-toggle', {
           volume: 0.65,
@@ -395,12 +436,53 @@ export class Act1ConsentCaptcha implements SceneAct {
       this.cleanupFns.push(() => tileBtn.removeEventListener('click', onTileClick));
     }
 
-    if (verifyBtn) {
+    if (verifyBtn && cardEl) {
       const unbindVerify = this.deps.haptics.bindPrimaryButton(verifyBtn, () => {
-        this.deps.telemetry.recordCaptchaResult(
-          this.selectedIndices.size,
-          this.firstClickedTile ?? 'inne',
-        );
+        if (this.alertModalEl) {
+          return;
+        }
+        this.maxSelectedTiles = Math.max(this.maxSelectedTiles, this.selectedIndices.size);
+        this.captchaVerifyAttempts += 1;
+
+        if (this.captchaVerifyAttempts === 1) {
+          this.deps.audio.playSfx('ui-hover-escape', { volume: 0.72, playbackRate: 0.88 });
+          this.showCaptchaRejectionModal(cardEl, 'Źle, spróbuj raz jeszcze', () => {
+            clearTileSelection();
+          });
+          return;
+        }
+
+        if (this.captchaVerifyAttempts === 2) {
+          this.deps.audio.playSfx('ui-hover-escape', { volume: 0.76, playbackRate: 0.82 });
+          this.showCaptchaRejectionModal(cardEl, 'Źle, udowodnij że nie jesteś robotem.', () => {
+            clearTileSelection();
+          });
+          return;
+        }
+
+        if (this.captchaVerifyAttempts === 3) {
+          this.deps.audio.playSfx('keypad-beep', { volume: 0.78, playbackRate: 0.76 });
+          this.showCaptchaRejectionModal(
+            cardEl,
+            'Źle, zmiana komunikacji na język Neuralese.',
+            () => {
+              this.isNeuraleseMode = true;
+              bannerEl?.classList.add('is-neuralese');
+              if (kickerEl) {
+                kickerEl.textContent = 'SYS::NEURALESE_PROTOCOL_V4';
+              }
+              if (promptEl) {
+                promptEl.textContent = ` ${NEURALESE_CAPTCHA_PROMPT} `;
+              }
+              clearTileSelection();
+            },
+          );
+          return;
+        }
+
+        // 4th attempt passes and transitions into Act 2 Physics Collapse!
+        const finalCount = Math.max(this.selectedIndices.size, this.maxSelectedTiles);
+        this.deps.telemetry.recordCaptchaResult(finalCount, this.firstClickedTile ?? 'inne');
         this.deps.audio.playSfx('captcha-submit', { volume: 0.8 });
 
         const domSnapshots = this.captureDomRectsForPhysics(tileButtons, verifyBtn);
@@ -408,6 +490,43 @@ export class Act1ConsentCaptcha implements SceneAct {
       });
       this.cleanupFns.push(unbindVerify);
     }
+  }
+
+  private showCaptchaRejectionModal(
+    hostCard: HTMLElement,
+    message: string,
+    onDismiss: () => void,
+  ): void {
+    this.alertModalEl?.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'act1-captcha-alert';
+    overlay.className = 'captcha-alert-overlay';
+    overlay.innerHTML = `
+      <div class="captcha-alert-dialog" role="alertdialog" aria-live="assertive">
+        <div class="captcha-alert-header">KOMUNIKAT WALIDATORA</div>
+        <p id="act1-captcha-alert-msg" class="captcha-alert-msg">${message}</p>
+        <button id="btn-captcha-alert-ok" type="button" class="btn-captcha-alert-ok">
+          OK
+        </button>
+      </div>
+    `;
+
+    hostCard.appendChild(overlay);
+    this.alertModalEl = overlay;
+
+    const okBtn = overlay.querySelector<HTMLButtonElement>('#btn-captcha-alert-ok');
+    okBtn?.addEventListener(
+      'click',
+      () => {
+        this.deps.audio.playSfx('ui-click', { volume: 0.75 });
+        this.deps.haptics.pulse(10);
+        this.alertModalEl?.remove();
+        this.alertModalEl = null;
+        onDismiss();
+      },
+      { once: true },
+    );
   }
 
   private captureDomRectsForPhysics(
@@ -448,11 +567,13 @@ export class Act1ConsentCaptcha implements SceneAct {
       items.push({
         id: 'captcha-banner',
         kind: 'card',
-        label: 'Wskaż źródło wewnętrznego spokoju',
+        label: this.isNeuraleseMode
+          ? 'TASK:filter_all[modality=IMG] >> out:ID_list'
+          : 'Wskaż źródło wewnętrznego spokoju',
         rect: toLocalRect(banner),
-        bgColor: '#1D4ED8',
-        textColor: '#FFFFFF',
-        borderColor: '#1E40AF',
+        bgColor: this.isNeuraleseMode ? '#0F172A' : '#1D4ED8',
+        textColor: this.isNeuraleseMode ? '#38BDF8' : '#FFFFFF',
+        borderColor: this.isNeuraleseMode ? '#38BDF8' : '#1E40AF',
       });
     }
 
